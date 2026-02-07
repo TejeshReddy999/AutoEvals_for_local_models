@@ -341,6 +341,173 @@ def reset_session() -> None:
     _env_initialized = False
 
 
+@tool
+def aws_clone_repository(
+    repo_url: str,
+    target_dir: str = "/workspace/repo",
+) -> str:
+    """Clone a GitHub repository directly into the AWS sandbox.
+
+    This clones the repository INSIDE the AWS sandbox environment,
+    making files available for code execution without needing file transfers.
+
+    Args:
+        repo_url: GitHub repository URL (https://github.com/owner/repo)
+        target_dir: Target directory in sandbox (default: /workspace/repo)
+
+    Returns:
+        JSON string with clone result including the path to the cloned repo
+    """
+    logger.info(f"Cloning repository to AWS sandbox: {repo_url}")
+
+    try:
+        _get_or_create_code_client()
+
+        # Clone using git command in the sandbox
+        clone_command = f"git clone --depth 1 {repo_url} {target_dir}"
+        result = _call_tool("executeCommand", {"command": clone_command})
+
+        if result and not result.get("isError"):
+            logger.info(f"Successfully cloned repository to {target_dir}")
+            return json.dumps({
+                "success": True,
+                "repo_url": repo_url,
+                "sandbox_path": target_dir,
+                "message": f"Repository cloned to {target_dir} in AWS sandbox",
+            })
+
+        logger.error(f"Clone failed: {result}")
+        return json.dumps({
+            "isError": True,
+            "content": result.get("content", [{"text": "Clone failed"}]),
+        })
+
+    except Exception as e:
+        logger.error(f"Repository clone failed: {e}")
+        return json.dumps({
+            "isError": True,
+            "content": [{"text": f"Clone error: {str(e)}"}],
+        })
+
+
+def transfer_local_files_to_sandbox(
+    local_path: str,
+    sandbox_path: str = "workspace",
+    file_extensions: Optional[list[str]] = None,
+    max_file_size: int = 1_000_000,
+) -> str:
+    """Transfer local files to the AWS sandbox.
+
+    Reads files from a local directory and writes them to the AWS sandbox
+    using the writeFiles tool. This bridges the gap between local file operations
+    and AWS sandbox code execution.
+
+    Args:
+        local_path: Path to local directory or file
+        sandbox_path: Target path in sandbox (relative path)
+        file_extensions: Optional list of extensions to include (e.g., ['.py', '.json'])
+        max_file_size: Maximum file size in bytes to transfer (default: 1MB)
+
+    Returns:
+        JSON string with transfer result
+    """
+    from pathlib import Path
+
+    logger.info(f"Transferring files from {local_path} to sandbox:{sandbox_path}")
+
+    local_path_obj = Path(local_path)
+    if not local_path_obj.exists():
+        return json.dumps({
+            "isError": True,
+            "content": [{"text": f"Local path does not exist: {local_path}"}],
+        })
+
+    files_to_transfer: list[dict] = []
+
+    # Default extensions for code files
+    if file_extensions is None:
+        file_extensions = [
+            ".py", ".js", ".ts", ".jsx", ".tsx",
+            ".json", ".yaml", ".yml", ".toml",
+            ".md", ".txt", ".sh",
+        ]
+
+    if local_path_obj.is_file():
+        # Single file transfer
+        try:
+            content = local_path_obj.read_text(encoding="utf-8")
+            if len(content) <= max_file_size:
+                files_to_transfer.append({
+                    "path": f"{sandbox_path}/{local_path_obj.name}",
+                    "text": content,
+                })
+        except Exception as e:
+            logger.warning(f"Could not read file {local_path}: {e}")
+    else:
+        # Directory transfer
+        for file_path in local_path_obj.rglob("*"):
+            if not file_path.is_file():
+                continue
+
+            # Skip hidden files and directories
+            if any(part.startswith(".") for part in file_path.parts):
+                continue
+
+            # Check extension filter
+            if file_extensions and file_path.suffix not in file_extensions:
+                continue
+
+            try:
+                content = file_path.read_text(encoding="utf-8")
+                if len(content) > max_file_size:
+                    logger.warning(f"Skipping large file: {file_path}")
+                    continue
+
+                # Calculate relative path within the local directory
+                relative_path = file_path.relative_to(local_path_obj)
+                sandbox_file_path = f"{sandbox_path}/{relative_path}"
+
+                files_to_transfer.append({
+                    "path": sandbox_file_path,
+                    "text": content,
+                })
+            except Exception as e:
+                logger.warning(f"Could not read file {file_path}: {e}")
+
+    if not files_to_transfer:
+        return json.dumps({
+            "isError": True,
+            "content": [{"text": f"No files found to transfer from {local_path}"}],
+        })
+
+    logger.info(f"Transferring {len(files_to_transfer)} files to sandbox")
+
+    try:
+        _get_or_create_code_client()
+        result = _call_tool("writeFiles", {"content": files_to_transfer})
+
+        if result and not result.get("isError"):
+            logger.info(f"Successfully transferred {len(files_to_transfer)} files")
+            return json.dumps({
+                "success": True,
+                "files_transferred": len(files_to_transfer),
+                "sandbox_path": sandbox_path,
+                "file_paths": [f["path"] for f in files_to_transfer],
+            })
+
+        return json.dumps({
+            "isError": True,
+            "content": result.get("content", [{"text": "Transfer failed"}]),
+        })
+
+    except Exception as e:
+        logger.error(f"File transfer failed: {e}")
+        return json.dumps({
+            "isError": True,
+            "content": [{"text": f"Transfer error: {str(e)}"}],
+        })
+
+
 def create_aws_sandbox_tools() -> list:
     """Create AWS sandbox tools for agent use.
 
@@ -351,4 +518,5 @@ def create_aws_sandbox_tools() -> list:
         aws_execute_python,
         aws_execute_command,
         aws_write_files,
+        aws_clone_repository,
     ]

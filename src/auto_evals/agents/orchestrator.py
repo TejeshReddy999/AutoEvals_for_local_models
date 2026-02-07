@@ -129,7 +129,15 @@ def _get_common_skills(
             tools=sandbox_tools,
             context="""
 You have access to AWS Bedrock Code Interpreter for secure code execution.
-Use this to run analysis scripts, process data, or test code snippets.
+
+IMPORTANT: The AWS sandbox is isolated and cannot access local files. To work with repositories:
+1. Use aws_clone_repository() to clone GitHub repos directly INTO the sandbox at /workspace/repo
+2. Then execute code that references /workspace/repo paths
+3. Do NOT clone locally then try to access those paths - they won't exist in the sandbox
+
+Example workflow:
+- aws_clone_repository("https://github.com/owner/repo", "/workspace/repo")
+- aws_execute_python("import os; files = os.listdir('/workspace/repo'); print(files)")
 """,
         )
         skills.append(sandbox_skill)

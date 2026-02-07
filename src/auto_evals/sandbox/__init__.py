@@ -20,8 +20,10 @@ from auto_evals.sandbox.aws_code_interpreter import (
     aws_execute_python,
     aws_execute_command,
     aws_write_files,
+    aws_clone_repository,
     create_aws_sandbox_tools,
     reset_session,
+    transfer_local_files_to_sandbox,
 )
 
 __all__ = [
@@ -35,6 +37,8 @@ __all__ = [
     "aws_execute_python",
     "aws_execute_command",
     "aws_write_files",
+    "aws_clone_repository",
     "create_aws_sandbox_tools",
     "reset_session",
+    "transfer_local_files_to_sandbox",
 ]

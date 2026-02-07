@@ -1,5 +1,6 @@
 """Tools for GitHub repository operations."""
 
+import json
 import logging
 import os
 import re
@@ -252,7 +253,7 @@ def list_repository_files(
     repo_url: str,
     path: str = "",
     branch: Optional[str] = None,
-) -> list[dict[str, Any]]:
+) -> str:
     """List files in a GitHub repository directory.
 
     Args:
@@ -261,7 +262,7 @@ def list_repository_files(
         branch: Branch to list from (defaults to main)
 
     Returns:
-        List of file/directory entries
+        JSON string containing list of file/directory entries
     """
     logger.info(f"Listing files in {repo_url}/{path}")
 
@@ -269,7 +270,7 @@ def list_repository_files(
         owner, repo, _ = _parse_github_url(repo_url)
     except ValueError as e:
         logger.error(f"Failed to parse URL: {e}")
-        return []
+        return json.dumps([])
 
     branch = branch or DEFAULT_BRANCH
     api_url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/contents/{path}"
@@ -284,7 +285,7 @@ def list_repository_files(
             data = response.json()
 
             if isinstance(data, list):
-                return [
+                files = [
                     {
                         "name": item.get("name"),
                         "path": item.get("path"),
@@ -293,13 +294,15 @@ def list_repository_files(
                     }
                     for item in data
                 ]
+                return json.dumps(files, indent=2)
             else:
-                return [{
+                single_file = {
                     "name": data.get("name"),
                     "path": data.get("path"),
                     "type": data.get("type"),
                     "size": data.get("size", 0),
-                }]
+                }
+                return json.dumps([single_file], indent=2)
     except httpx.HTTPError as e:
         logger.error(f"Failed to list files: {e}")
-        return []
+        return json.dumps([])

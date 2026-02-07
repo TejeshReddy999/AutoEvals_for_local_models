@@ -43,6 +43,13 @@ When dealing with large codebases, instruct subagents to use code execution tool
 - Use AST parsing for accurate code structure analysis
 - Return summarized results, not raw file lists
 
+### AWS Sandbox File Access:
+When using AWS Code Interpreter sandbox, the sandbox runs in an isolated environment without access to local files:
+- **IMPORTANT**: Use `aws_clone_repository` to clone GitHub repos DIRECTLY into the sandbox at /workspace/repo
+- Do NOT use `clone_repository` followed by code execution - the sandbox cannot access local temp directories
+- After cloning to sandbox, execute code using paths like `/workspace/repo/src/main.py`
+- For local files, use `transfer_local_files_to_sandbox` before code execution
+
 Example task delegation with context:
 ```
 Analyze the agent codebase. The repository is large with frontend code - focus on Python files.
