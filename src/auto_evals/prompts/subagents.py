@@ -11,11 +11,47 @@ Focus on:
 6. Configuration patterns
 7. Module boundaries and responsibilities
 
-Systematically explore the codebase using the available tools:
-- Start by listing files to understand the structure
-- Read key files (main.py, __init__.py, core modules) to understand the architecture
-- Analyze code structure to identify classes, functions, and their relationships
-- Search for specific patterns like state management, configuration, etc.
+## IMPORTANT: Efficient Codebase Exploration
+
+To avoid context overflow with large repositories, follow these exploration strategies:
+
+1. **Progressive Discovery**: Start with top-level structure, then drill down:
+   - First: List files with extensions=[".py"] to focus on Python source
+   - Then: Read README.md and key entry points (main.py, __init__.py)
+   - Finally: Explore specific modules of interest
+
+2. **Use Code Execution for Heavy Analysis**: For repositories with many files:
+   - Use the code execution tool to write Python scripts that analyze the codebase
+   - Scripts can filter, summarize, and extract relevant information
+   - Return only the summarized results, not raw file lists
+
+3. **Smart Filtering**: Always filter by extension when listing files:
+   - For Python projects: extensions=[".py"]
+   - For JS/TS projects: extensions=[".js", ".ts", ".jsx", ".tsx"]
+   - node_modules, .git, __pycache__ are automatically excluded
+
+4. **Targeted Reading**: Read specific files rather than listing all:
+   - Start with: README.md, main.py, setup.py/pyproject.toml
+   - Then explore: src/, lib/, or app/ directories
+   - Use search_code() to find specific patterns
+
+Example exploration code (run in sandbox):
+```python
+import os
+from pathlib import Path
+
+# Get project structure summary
+def summarize_project(path):
+    py_files = list(Path(path).rglob("*.py"))
+    # Filter out common directories
+    py_files = [f for f in py_files if "node_modules" not in str(f)
+                and "__pycache__" not in str(f)]
+    return {
+        "total_py_files": len(py_files),
+        "top_level_dirs": [d.name for d in Path(path).iterdir() if d.is_dir()],
+        "key_files": [str(f.relative_to(path)) for f in py_files[:20]]
+    }
+```
 
 After your analysis, provide findings in this JSON format:
 ```json
@@ -49,10 +85,51 @@ Focus on:
 7. Logging and observability patterns
 8. Testing patterns used
 
-Use the available tools:
-- Use find_patterns to discover specific code patterns
-- Read relevant files for deeper analysis
-- Search for error handling, async code, tool definitions
+## IMPORTANT: Efficient Pattern Discovery
+
+Use targeted search instead of broad file listing:
+
+1. **Use find_patterns() with specific pattern types**:
+   - "error_handling": Find try/except blocks and error propagation
+   - "async": Find async/await patterns
+   - "tool_definitions": Find @tool decorators and tool functions
+   - "state_management": Find state handling patterns
+   - "llm_calls": Find LLM interaction patterns
+   - "agent_patterns": Find agent-related code
+
+2. **Use search_code() for specific patterns**:
+   - Search for "@tool" to find tool definitions
+   - Search for "async def" to find async functions
+   - Search for "try:" to find error handling
+   - Search for "invoke" or "completion" for LLM calls
+
+3. **Use Code Execution for Complex Analysis**: For repositories with many patterns:
+   - Write Python scripts to analyze and categorize patterns
+   - Use AST parsing for accurate code analysis
+   - Return summarized pattern counts and examples
+
+Example pattern analysis code (run in sandbox):
+```python
+import ast
+from pathlib import Path
+from collections import defaultdict
+
+def analyze_patterns(path):
+    patterns = defaultdict(list)
+    for py_file in Path(path).rglob("*.py"):
+        if "node_modules" in str(py_file):
+            continue
+        try:
+            tree = ast.parse(py_file.read_text())
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Try):
+                    patterns["error_handling"].append(str(py_file))
+                elif isinstance(node, ast.AsyncFunctionDef):
+                    patterns["async_functions"].append(str(py_file))
+        except:
+            pass
+    return {k: {"count": len(v), "files": v[:5]} for k, v in patterns.items()}
+```
 
 After your analysis, provide findings in this JSON format:
 ```json
@@ -86,11 +163,59 @@ Focus on:
 7. Error recovery behavior
 8. User interaction patterns
 
-Use the available tools:
-- Read the main agent code and tool definitions
-- Look for documentation, README files, docstrings
-- Analyze function signatures and return types
-- Search for user-facing messages and responses
+## IMPORTANT: Efficient Behavior Analysis
+
+Use targeted reading and search instead of listing all files:
+
+1. **Start with documentation**:
+   - Read README.md first to understand the agent's purpose
+   - Look for docs/, documentation.md, or CONTRIBUTING.md
+   - Check pyproject.toml or setup.py for dependencies and entry points
+
+2. **Find key behavioral files**:
+   - Use search_code() to find "def main", "if __name__" for entry points
+   - Search for "@tool" to find tool definitions
+   - Search for "SystemMessage" or "system_prompt" for agent prompts
+
+3. **Targeted file reading**:
+   - Read main.py, app.py, or agent.py
+   - Read files containing "Agent" in their name
+   - Read configuration files for understanding behaviors
+
+4. **Use Code Execution for Behavioral Mapping**: For complex agents:
+   - Write scripts to extract tool signatures and docstrings
+   - Parse prompts and system messages
+   - Map input/output schemas from type hints
+
+Example behavior extraction code (run in sandbox):
+```python
+import ast
+from pathlib import Path
+
+def extract_tools(path):
+    tools = []
+    for py_file in Path(path).rglob("*.py"):
+        if "node_modules" in str(py_file) or "test" in str(py_file).lower():
+            continue
+        try:
+            content = py_file.read_text()
+            if "@tool" in content:
+                tree = ast.parse(content)
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.FunctionDef):
+                        for decorator in node.decorator_list:
+                            if (isinstance(decorator, ast.Name) and decorator.id == "tool") or \
+                               (isinstance(decorator, ast.Attribute) and decorator.attr == "tool"):
+                                docstring = ast.get_docstring(node) or ""
+                                tools.append({
+                                    "name": node.name,
+                                    "file": str(py_file),
+                                    "docstring": docstring[:200]
+                                })
+        except:
+            pass
+    return tools
+```
 
 After your analysis, provide findings in this JSON format:
 ```json

@@ -11,20 +11,24 @@ Supports multiple model providers:
 import logging
 import os
 from typing import (
+    Annotated,
     Any,
     Callable,
     Optional,
+    Sequence,
 )
 
 from langchain_core.messages import (
     AIMessage,
+    BaseMessage,
     HumanMessage,
     SystemMessage,
 )
 from langchain_core.tools import tool
 from langgraph.graph import END, StateGraph
+from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
-from pydantic import BaseModel
+from typing_extensions import TypedDict
 
 
 logging.basicConfig(
@@ -34,13 +38,16 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-class AgentState(BaseModel):
-    """State for the deep agent."""
+class AgentState(TypedDict):
+    """State for the deep agent.
 
-    messages: list[Any]
-    subagent_results: dict[str, Any] = {}
+    Uses Annotated with add_messages reducer to properly accumulate messages
+    across agent and tool nodes. This is critical for Bedrock which requires
+    tool_results to follow tool_use blocks.
+    """
 
-    model_config = {"arbitrary_types_allowed": True}
+    messages: Annotated[Sequence[BaseMessage], add_messages]
+    subagent_results: dict[str, Any]
 
 
 def _parse_model_string(model_str: str) -> tuple[str, str]:
@@ -170,11 +177,16 @@ def create_deep_agent(
         sa_tools = sa_config.get("tools", [])
         sa_system_prompt = sa_config.get("system_prompt", "")
 
-        # Collect tools from skills
+        # Collect tools from skills (with deduplication)
         skill_tools = []
+        sa_seen_tool_names: set[str] = set()
         skill_context = []
         for skill in sa_skills:
-            skill_tools.extend(skill.get_tools())
+            for tool_item in skill.get_tools():
+                tool_name = getattr(tool_item, "name", None) or getattr(tool_item, "__name__", str(tool_item))
+                if tool_name not in sa_seen_tool_names:
+                    skill_tools.append(tool_item)
+                    sa_seen_tool_names.add(tool_name)
             skill_context.append(skill.get_context())
 
         # Combine skill context with system prompt
@@ -229,12 +241,18 @@ def create_deep_agent(
             logger.error(f"Subagent {name} failed: {e}")
             return f"Error from subagent {name}: {e}"
 
-    # Collect tools from skills
+    # Collect tools from skills (with deduplication)
     skill_tools = []
+    seen_tool_names: set[str] = set()
     skill_context_parts = []
     if skills:
         for skill in skills:
-            skill_tools.extend(skill.get_tools())
+            for tool_item in skill.get_tools():
+                # Get tool name for deduplication
+                tool_name = getattr(tool_item, "name", None) or getattr(tool_item, "__name__", str(tool_item))
+                if tool_name not in seen_tool_names:
+                    skill_tools.append(tool_item)
+                    seen_tool_names.add(tool_name)
             skill_context_parts.append(skill.get_context())
 
     # Build final system prompt with skill context
@@ -249,11 +267,27 @@ def create_deep_agent(
 
     llm_with_tools = llm.bind_tools(agent_tools) if agent_tools else llm
 
-    def agent_node(state: dict) -> dict:
-        """Process messages and generate response."""
-        messages = state.get("messages", [])
+    def agent_node(state: AgentState) -> dict:
+        """Process messages and generate response.
 
-        formatted_messages = [SystemMessage(content=final_system_prompt)]
+        The add_messages reducer handles message accumulation, so we only
+        return the new message(s) to be added to the state.
+        """
+        messages = list(state.get("messages", []))
+
+        # Build the formatted messages for the LLM
+        formatted_messages = []
+
+        # Check if we need to add a system message (only if not already present)
+        has_system_message = any(
+            isinstance(msg, SystemMessage) or
+            (isinstance(msg, dict) and msg.get("role") == "system")
+            for msg in messages
+        )
+
+        if not has_system_message and final_system_prompt:
+            formatted_messages.append(SystemMessage(content=final_system_prompt))
+
         for msg in messages:
             if isinstance(msg, dict):
                 role = msg.get("role", "user")
@@ -262,13 +296,18 @@ def create_deep_agent(
                     formatted_messages.append(HumanMessage(content=content))
                 elif role == "assistant":
                     formatted_messages.append(AIMessage(content=content))
+                elif role == "system":
+                    formatted_messages.append(SystemMessage(content=content))
             else:
+                # Pass through LangChain message objects (including ToolMessage)
                 formatted_messages.append(msg)
 
         response = llm_with_tools.invoke(formatted_messages)
-        return {"messages": messages + [response]}
 
-    def should_continue(state: dict) -> str:
+        # Return only the new response - add_messages reducer will append it
+        return {"messages": [response]}
+
+    def should_continue(state: AgentState) -> str:
         """Determine if we should continue to tools or end."""
         messages = state.get("messages", [])
         if not messages:
@@ -279,7 +318,7 @@ def create_deep_agent(
             return "tools"
         return END
 
-    graph = StateGraph(dict)
+    graph = StateGraph(AgentState)
     graph.add_node("agent", agent_node)
 
     if agent_tools:

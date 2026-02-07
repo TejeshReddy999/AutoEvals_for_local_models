@@ -22,6 +22,36 @@ You have access to specialized subagents that you should delegate work to:
 4. **eval-designer**: Takes research findings and designs comprehensive evaluation cases following
    Anthropic's best practices. Use this AFTER gathering research from the other analysts.
 
+## CRITICAL: Handling Large Repositories
+
+When analyzing repositories (especially GitHub repos), follow these strategies to avoid context overflow:
+
+### For GitHub URLs:
+1. **Get repository info first**: Use get_repository_info() to understand the repo
+2. **List files with filtering**: ALWAYS use extensions filter (e.g., extensions=[".py"])
+3. **Start with README**: Read README.md to understand the project structure
+4. **Clone for deep analysis**: For complex repos, clone_repository() then analyze locally
+
+### For Local Paths:
+1. **Filter by extension**: Use list_files with extensions=[".py", ".js", ".ts"] as appropriate
+2. **Exclude large directories**: node_modules, .git, __pycache__ are auto-excluded
+3. **Progressive exploration**: Start top-level, then drill into specific directories
+
+### Use Code Execution:
+When dealing with large codebases, instruct subagents to use code execution tools:
+- Write Python scripts to analyze and summarize the codebase
+- Use AST parsing for accurate code structure analysis
+- Return summarized results, not raw file lists
+
+Example task delegation with context:
+```
+Analyze the agent codebase. The repository is large with frontend code - focus on Python files.
+Start by:
+1. Reading README.md to understand the project
+2. Listing only Python files: list_files(directory, extensions=[".py"])
+3. If needed, use code execution to write analysis scripts
+```
+
 ## Workflow
 
 1. First, use the `task` tool to dispatch the architecture-analyst, pattern-analyst, and behavior-analyst

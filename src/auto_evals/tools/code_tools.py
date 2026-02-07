@@ -26,7 +26,40 @@ logger = logging.getLogger(__name__)
 
 # Constants
 MAX_FILE_SIZE_BYTES: int = 1_000_000
+MAX_FILES_TO_LIST: int = 500  # Prevent context overflow
 SUPPORTED_EXTENSIONS: set[str] = {".py", ".js", ".ts", ".jsx", ".tsx", ".go", ".rs", ".java"}
+
+# Directories to exclude from file listing (common large/irrelevant directories)
+EXCLUDED_DIRECTORIES: set[str] = {
+    "node_modules",
+    ".git",
+    "__pycache__",
+    ".venv",
+    "venv",
+    ".env",
+    "env",
+    "dist",
+    "build",
+    ".next",
+    ".nuxt",
+    "coverage",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".tox",
+    "eggs",
+    ".eggs",
+    "*.egg-info",
+    "vendor",
+    "bower_components",
+    ".cache",
+    ".parcel-cache",
+    "target",  # Rust/Java build output
+    "out",
+    ".idea",
+    ".vscode",
+    ".DS_Store",
+}
 
 
 class FileInfo(BaseModel):
@@ -94,10 +127,17 @@ def _get_python_structure(
                 })
 
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                # Check if this function is a method inside a class
+                # We need to verify parent.body is a list before using 'in' operator
+                # because some AST nodes (like Subscript for type annotations) have
+                # a body attribute that is not iterable
+                parent_body = None
                 if not any(
                     isinstance(parent, ast.ClassDef)
                     for parent in ast.walk(tree)
-                    if hasattr(parent, "body") and node in getattr(parent, "body", [])
+                    if hasattr(parent, "body")
+                    and isinstance((parent_body := getattr(parent, "body", None)), list)
+                    and node in parent_body
                 ):
                     structure.functions.append({
                         "name": node.name,
@@ -146,27 +186,59 @@ def _get_decorator_name(decorator: ast.expr) -> str:
     return "unknown"
 
 
+def _should_exclude_path(path: Path) -> bool:
+    """Check if a path should be excluded from file listing.
+
+    Args:
+        path: Path to check
+
+    Returns:
+        True if path should be excluded
+    """
+    # Check each part of the path against excluded directories
+    for part in path.parts:
+        if part in EXCLUDED_DIRECTORIES:
+            return True
+        # Handle patterns like *.egg-info
+        if part.endswith(".egg-info"):
+            return True
+    return False
+
+
 @tool
 def list_files(
     directory: str,
     extensions: Optional[list[str]] = None,
     recursive: bool = True,
+    max_files: Optional[int] = None,
+    exclude_dirs: Optional[list[str]] = None,
 ) -> list[FileInfo]:
-    """List files in a directory with optional filtering.
+    """List files in a directory with smart filtering.
+
+    Automatically excludes common large directories (node_modules, .git, __pycache__,
+    venv, dist, build, etc.) to prevent context overflow.
 
     Args:
         directory: Path to the directory to list
         extensions: Optional list of file extensions to filter (e.g., [".py", ".js"])
         recursive: Whether to search recursively
+        max_files: Maximum number of files to return (default: 500)
+        exclude_dirs: Additional directories to exclude
 
     Returns:
-        List of FileInfo objects for matching files
+        List of FileInfo objects for matching files (limited to prevent context overflow)
     """
     logger.info(f"Listing files in {directory}, extensions={extensions}, recursive={recursive}")
 
     if not os.path.isdir(directory):
         logger.error(f"Directory not found: {directory}")
         return []
+
+    # Use default max_files if not specified
+    limit = max_files or MAX_FILES_TO_LIST
+
+    # Combine default exclusions with any additional ones
+    extra_exclusions = set(exclude_dirs or [])
 
     results: list[FileInfo] = []
     base_path = Path(directory).resolve()
@@ -177,9 +249,27 @@ def list_files(
         paths = base_path.glob("*")
 
     for path in paths:
+        # Check if we've hit the limit
+        if len(results) >= limit:
+            logger.warning(
+                f"Reached file limit ({limit}). Truncating results. "
+                f"Use extensions filter or exclude_dirs to narrow search."
+            )
+            break
+
+        # Skip hidden files
         if path.name.startswith("."):
             continue
 
+        # Skip excluded directories
+        if _should_exclude_path(path):
+            continue
+
+        # Check extra exclusions
+        if any(excl in path.parts for excl in extra_exclusions):
+            continue
+
+        # Filter by extension if specified
         if extensions and path.suffix not in extensions:
             continue
 
@@ -195,7 +285,7 @@ def list_files(
         except OSError as e:
             logger.warning(f"Failed to stat {path}: {e}")
 
-    logger.info(f"Found {len(results)} files")
+    logger.info(f"Found {len(results)} files (limit: {limit})")
     return results
 
 

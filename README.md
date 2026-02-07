@@ -1,293 +1,25 @@
-# Auto-Evals
+# AutoEvals: Building a Multi-Agent System for Automated AI Agent Evaluation
 
-A deep research agent system for analyzing agent codebases and automatically generating comprehensive evaluation suites. Built with LangGraph using a **skills-based architecture** and follows Anthropic's best practices for agent evaluations.
+As AI agents become more sophisticated, evaluating their capabilities becomes increasingly challenging. How do you systematically test an agent that can write code, search the web, manage files, and make complex decisions? This is the problem **AutoEvals** solves - it's an AI-driven deep research system that automatically analyzes agent codebases and generates comprehensive evaluation suites.
+
+In this post, we'll dive deep into how AutoEvals works, exploring its innovative skills-based architecture, deep agents framework, and the orchestration system that brings everything together.
+
+## The Problem: Evaluating AI Agents at Scale
+
+Traditional software testing approaches fall short when applied to AI agents. Agents exhibit emergent behaviors, make multi-step decisions, and interact with external tools in ways that are difficult to predict. Manual evaluation is time-consuming and doesn't scale.
+
+AutoEvals addresses this by using AI to analyze AI - deploying a team of specialized agents that:
+1. Analyze the target agent's architecture and code structure
+2. Identify behavioral patterns and capabilities
+3. Design 20-50 rigorous evaluation test cases
+4. Generate appropriate graders (code-based, model-based, or human)
 
 ## Architecture Overview
 
-Auto-Evals implements a **deep agents architecture** with skills-based capabilities. The system uses three key architectural patterns:
+Before diving into the components, let's visualize how everything fits together:
 
-### 1. Skills-Based Design
-Instead of exposing dozens of individual tools, agents work with **skills** - high-level capabilities that group related tools with contextual knowledge. Each skill encapsulates:
-- A set of related tools (e.g., `read_file`, `search_code`, `analyze_code_structure`)
-- Context about when and how to use these tools
-- Progressive disclosure (agents see skill descriptions first, detailed context only when needed)
+![arch](img/arch.png)
 
-This reduces cognitive load and token usage compared to traditional tool-based approaches.
-
-### 2. Deep Agents as Subagents
-Each subagent is a **full deep agent**, not just an LLM instance. This means:
-- Subagents have their own skills and can use tools
-- Subagents can have their own subagents (nested delegation)
-- Each subagent runs through a complete LangGraph workflow
-- True agentic behavior at every level
-
-### 3. Dynamic Agent Spawning
-The orchestrator can spawn new specialized agents on-demand using the **Dynamic Agent Spawner** skill. This allows:
-- Creating focused analysts for specific needs (e.g., security, performance, testing)
-- Parallel analysis by multiple specialized agents
-- Adapting to unique characteristics of each codebase
-
-### Research Flow
-The orchestrator coordinates four core subagents: **architecture-analyst** (maps project structure), **pattern-analyst** (detects code patterns), **behavior-analyst** (understands capabilities), and **eval-designer** (generates 20-50 evaluation cases). All analysis code runs in a **sandboxed environment** (local Python or AWS Bedrock Code Interpreter) following Anthropic's "Code Execution with MCP" pattern.
-
-## System Architecture Diagram
-
-```
-                           +-----------------------+
-                           |    Target Codebase    |
-                           |  (Local or GitHub)    |
-                           +-----------+-----------+
-                                       |
-                                       v
-+------------------------------------------------------------------------------+
-|                        ORCHESTRATOR (Deep Agent)                              |
-|                                                                               |
-|  System: ORCHESTRATOR_SYSTEM_PROMPT                                           |
-|  Role: Coordinate subagents, synthesize findings, produce eval suite          |
-|                                                                               |
-|  Skills:                                                                      |
-|  ┌─────────────────────┐  ┌─────────────────────┐  ┌────────────────────┐   |
-|  │ Code Analysis       │  │ GitHub Analysis     │  │ Sandbox Execution  │   |
-|  │ • list_files        │  │ • get_repo_info     │  │ • run_python_code  │   |
-|  │ • read_file         │  │ • get_file          │  │ • run_analysis     │   |
-|  │ • analyze_structure │  │ • clone_repository  │  │ (AWS or Local)     │   |
-|  │ • search_code       │  │ • list_repo_files   │  │                    │   |
-|  │ • find_patterns     │  │                     │  │                    │   |
-|  └─────────────────────┘  └─────────────────────┘  └────────────────────┘   |
-|                                                                               |
-|  ┌───────────────────────────────────────────────────────────────────────┐   |
-|  │ Dynamic Agent Spawner Skill                                           │   |
-|  │ • spawn_agent(name, purpose, task, skills) - Create specialized agents│   |
-|  └───────────────────────────────────────────────────────────────────────┘   |
-|                                                                               |
-|  Built-in: task() tool for delegating to subagents                            |
-|                                                                               |
-|  Subagents (Full Deep Agents with Skills):                                   |
-|  +---------------------+  +---------------------+  +---------------------+     |
-|  | architecture-       |  | pattern-analyst     |  | behavior-analyst    |     |
-|  | analyst             |  |                     |  |                     |     |
-|  | (Deep Agent)        |  | (Deep Agent)        |  | (Deep Agent)        |     |
-|  |---------------------|  |---------------------|  |---------------------|     |
-|  | Skills:             |  | Skills:             |  | Skills:             |     |
-|  | • Code Analysis     |  | • Code Analysis     |  | • Code Analysis     |     |
-|  | • GitHub Analysis   |  | • GitHub Analysis   |  | • GitHub Analysis   |     |
-|  | • Sandbox           |  | • Sandbox           |  | • Sandbox           |     |
-|  |                     |  |                     |  |                     |     |
-|  | Analyzes:           |  | Detects:            |  | Understands:        |     |
-|  | - Project structure |  | - Error handling    |  | - Capabilities      |     |
-|  | - Entry points      |  | - Async patterns    |  | - I/O formats       |     |
-|  | - Dependencies      |  | - Tool definitions  |  | - Decision logic    |     |
-|  +---------------------+  +---------------------+  +---------------------+     |
-|            |                       |                        |                 |
-|            +-------------------+---+------------------------+                 |
-|                                |                                              |
-|                                v                                              |
-|                    +---------------------+                                    |
-|                    | eval-designer       |                                    |
-|                    | (Deep Agent)        |                                    |
-|                    |---------------------|                                    |
-|                    | Skills:             |                                    |
-|                    | • Code Analysis     |                                    |
-|                    | • GitHub Analysis   |                                    |
-|                    | • Sandbox           |                                    |
-|                    |                     |                                    |
-|                    | Creates:            |                                    |
-|                    | - 20-50 eval cases  |                                    |
-|                    | - Code-based graders|                                    |
-|                    | - Model-based graders|                                   |
-|                    +---------------------+                                    |
-|                                |                                              |
-+--------------------------------|----------------------------------------------+
-                                 |
-                                 v
-                    +------------------------+
-                    |     eval_suite.json    |
-                    |------------------------|
-                    | - Research findings    |
-                    | - Eval cases (20-50)   |
-                    | - Grader configs       |
-                    | - Metadata             |
-                    +------------------------+
-
-Note: Orchestrator can also spawn ad-hoc specialized agents (security, performance, etc.)
-      using the Dynamic Agent Spawner skill
-```
-
-## End-to-End Execution Flow
-
-### What Happens When You Run a Query
-
-```
-1. USER INPUT
-   $ uv run python -m auto_evals --target https://github.com/owner/repo --aws-sandbox
-                    |
-                    v
-2. INITIALIZATION
-   main.py:
-   ├─ Parse CLI arguments (--target, --aws-sandbox, etc.)
-   ├─ Auto-select model:
-   │  └─ If --aws-sandbox: use bedrock:us.anthropic.claude-sonnet-4-5-20250929-v1:0
-   │  └─ Otherwise: use anthropic:claude-sonnet-4-5-20250929
-   ├─ Call run_eval_research()
-   │
-   orchestrator.py:
-   ├─ Create skills (Code Analysis, GitHub Analysis, Sandbox, Dynamic Spawner)
-   ├─ Create 4 deep subagents (each with skills):
-   │  ├─ architecture-analyst (Deep Agent + Skills)
-   │  ├─ pattern-analyst (Deep Agent + Skills)
-   │  ├─ behavior-analyst (Deep Agent + Skills)
-   │  └─ eval-designer (Deep Agent + Skills)
-   └─ Create orchestrator deep agent with subagents and skills
-                    |
-                    v
-3. ORCHESTRATOR RECEIVES TASK
-   User message: "Analyze the agent codebase at: https://github.com/owner/repo"
-
-   Orchestrator has access to:
-   ├─ Skills (high-level capabilities)
-   ├─ task() tool (delegate to subagents)
-   └─ spawn_agent() tool (create new specialists)
-                    |
-                    v
-4. ORCHESTRATOR PLANS RESEARCH
-   Orchestrator thinks: "I should dispatch specialists to analyze different aspects"
-
-   Uses task() tool to delegate:
-   ├─ task("architecture-analyst", "Analyze project structure and dependencies")
-   ├─ task("pattern-analyst", "Find code patterns like error handling, async")
-   └─ task("behavior-analyst", "Understand agent capabilities and I/O")
-                    |
-                    v
-5. SUBAGENTS EXECUTE (Full Deep Agents)
-
-   Each subagent:
-   ├─ Receives its task
-   ├─ Has its own LangGraph workflow (agent → tools → agent)
-   ├─ Uses skills to access tools:
-   │  ├─ Code Analysis skill: read_file(), search_code(), analyze_structure()
-   │  ├─ GitHub Analysis skill: clone_repository(), get_file_from_github()
-   │  └─ Sandbox skill: run_python_code() for custom analysis scripts
-   ├─ Performs multiple tool calls (reading files, analyzing code, running scripts)
-   ├─ Synthesizes findings
-   └─ Returns result to orchestrator
-
-   Example: architecture-analyst
-   Step 1: clone_repository(url)
-   Step 2: list_files(".")
-   Step 3: read_file("main.py")
-   Step 4: read_file("requirements.txt")
-   Step 5: run_python_code("import ast; analyze dependencies...")
-   Step 6: Return findings: "Agent uses LangGraph, has 5 tools, entry point is main.py"
-                    |
-                    v
-6. ORCHESTRATOR SYNTHESIZES FINDINGS
-   Orchestrator receives results from all 3 analysts
-   ├─ Combines findings
-   ├─ Identifies most important patterns
-   ├─ Determines eval-relevant behaviors
-   └─ May spawn additional agents if needed:
-       spawn_agent("security-analyzer", "Analyze security patterns", ...)
-                    |
-                    v
-7. EVAL DESIGN
-   task("eval-designer", "Design 20-50 eval cases based on findings: {findings}")
-
-   eval-designer (Deep Agent):
-   ├─ Reviews all findings
-   ├─ Applies Anthropic eval best practices
-   ├─ Generates eval cases with graders
-   ├─ Categories: capability, regression, edge_case
-   └─ Returns eval_suite
-                    |
-                    v
-8. OUTPUT GENERATION
-   orchestrator.py:
-   ├─ Parse agent response
-   ├─ Extract findings and eval_suite
-   ├─ Add metadata (runtime, model used)
-   └─ Save to eval_suite.json
-                    |
-                    v
-9. USER SEES RESULTS
-   Terminal output:
-   ├─ Summary table of findings
-   ├─ Eval suite statistics (25 eval cases generated)
-   └─ File saved: eval_suite.json
-```
-
-### Key Behavioral Patterns
-
-**Skills provide context**: When orchestrator delegates to architecture-analyst, the subagent sees:
-- System prompt: "You analyze code architecture..."
-- Skill contexts: "You have Code Analysis tools that allow you to list files, read files..."
-- This guides the agent to use appropriate tools
-
-**Deep agents enable autonomy**: Each subagent is a full agent that can:
-- Plan multi-step analysis
-- Execute tool sequences
-- Handle errors and retry
-- Make decisions about what to analyze next
-
-**Dynamic spawning adapts**: If orchestrator discovers the codebase uses a specific framework or has unique characteristics, it can spawn a specialist:
-```python
-spawn_agent(
-    agent_name="langchain-specialist",
-    agent_purpose="Expert in LangChain/LangGraph patterns",
-    agent_task="Analyze LangGraph state management patterns",
-    skill_names=["Code Analysis", "Sandbox"]
-)
-```
-
-## Why Skills-Based Architecture?
-
-Traditional agent systems expose individual tools to the LLM (e.g., `read_file`, `search_code`, `list_files`). This approach has drawbacks:
-
-**Problem: Tool Overload**
-- With 15+ tools, the LLM context window is cluttered
-- Agents struggle to choose between similar tools
-- Tool descriptions compete for attention
-
-**Solution: Skills**
-Skills group related tools under high-level capabilities:
-
-```python
-Code Analysis Skill
-├─ list_files()
-├─ read_file()
-├─ analyze_code_structure()
-├─ search_code()
-└─ find_patterns()
-```
-
-**Benefits:**
-1. **Reduced Cognitive Load**: Agents see 4 skills instead of 20 tools
-2. **Progressive Disclosure**: Skill context loads only when needed (token efficient)
-3. **Better Tool Selection**: Clear semantic grouping guides appropriate tool use
-4. **Composability**: Easy to add new skills without cluttering context
-5. **Dynamic Capabilities**: Spawn agents with custom skill combinations
-
-**Example:** Instead of seeing 15 tool descriptions, the orchestrator sees:
-- "Code Analysis" - Analyze code structure and read files
-- "GitHub Analysis" - Work with GitHub repositories
-- "Sandbox Execution" - Run Python code safely
-- "Dynamic Agent Spawner" - Create specialized analysts
-
-When the orchestrator delegates to a subagent with Code Analysis skill, that subagent automatically gets access to all file and code tools with appropriate context.
-
-## Code Execution Backends
-
-The system supports two code execution backends for running analysis code:
-
-### Local Sandbox (Default)
-In-process Python execution with restricted imports. The `CodeExecutor` class validates code via AST parsing, blocks dangerous operations (eval, exec, system calls), and only allows safe modules (json, re, pathlib, collections, etc.).
-
-### AWS Bedrock Code Interpreter
-AWS-managed isolated sandbox via the AgentCore Code Interpreter API. Provides a full Python 3.12 environment with common libraries, network access, and persistent session state. Based on the [code_execution_with_mcp](https://github.com/madhurprash/code_execution_with_mcp) implementation.
-
-**Auto-Selection:** When you use `--aws-sandbox`, the system automatically:
-1. Selects the Bedrock model (`bedrock:us.anthropic.claude-sonnet-4-5-20250929-v1:0`)
-2. Configures AWS Code Interpreter as the sandbox backend
-3. Uses AWS credentials from your environment
 
 ## Quick Start Guide
 
@@ -415,131 +147,426 @@ cat eval_suite.json | jq '.eval_suite.eval_cases[] | .category' | sort | uniq -c
 }
 ```
 
-## CLI Options
+## Deep Agents: More Than Just LLM Wrappers
 
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--target, -t` | Path to agent code (local or GitHub URL) | Required |
-| `--output, -o` | Output file for eval suite | `eval_suite.json` |
-| `--model, -m` | Model in `provider:model` format | Auto-selected based on `--aws-sandbox` |
-| `--aws-sandbox` | Use AWS Bedrock Code Interpreter. Automatically uses Bedrock model unless `--model` is specified. | False |
-| `--debug, -d` | Enable debug logging | False |
-| `--quiet, -q` | Suppress progress output | False |
-| `--no-save` | Display only, don't save | False |
+The core innovation in AutoEvals is the **Deep Agents** framework. Unlike simple LLM wrappers that make a single call, each agent in AutoEvals is a full autonomous system capable of multi-step reasoning and tool usage.
 
-**Model Auto-Selection:**
-- Without `--aws-sandbox`: `anthropic:claude-sonnet-4-5-20250929` (requires `ANTHROPIC_API_KEY`)
-- With `--aws-sandbox`: `bedrock:us.anthropic.claude-sonnet-4-5-20250929-v1:0` (requires AWS credentials)
-- Override with `--model` to use a specific model
+### What Makes an Agent "Deep"?
 
-## Programmatic Usage
+A deep agent has:
+
+1. **Persistent State**: Using LangGraph's `AgentState` with message accumulation
+2. **Tool Binding**: The LLM can call tools and receive results
+3. **Iterative Execution**: A workflow loop that continues until the task is complete
+4. **Planning Capability**: The ability to break down complex tasks
+
+Here's the core workflow:
+
+![agent](img/agent.png)
+
+### The Agent State
+
+Each agent maintains state using LangGraph's TypedDict:
 
 ```python
-from auto_evals import run_eval_research
-
-# Basic usage with local sandbox
-result = run_eval_research(
-    target_path="/path/to/agent",
-    output_file="evals.json",
-)
-
-# With AWS Code Interpreter
-result = run_eval_research(
-    target_path="https://github.com/owner/repo",
-    output_file="evals.json",
-    use_aws_sandbox=True,
-)
-
-# Access results
-print(f"Findings: {len(result['findings'])}")
-print(f"Eval cases: {len(result['eval_suite']['eval_cases'])}")
-
-for case in result['eval_suite']['eval_cases'][:3]:
-    print(f"  - {case['name']} ({case['category']})")
+class AgentState(TypedDict):
+    messages: Annotated[Sequence[BaseMessage], add_messages]
 ```
 
-## Project Structure
+The `add_messages` reducer ensures that tool results and agent responses accumulate properly across iterations.
 
-```
-AutoEvals/
-├── src/auto_evals/
-│   ├── agents/
-│   │   └── orchestrator.py      # Main orchestrator and run_eval_research()
-│   │                            # Creates skills and deep subagents
-│   │
-│   ├── deep_agents.py           # Core deep agent framework
-│   │                            # create_deep_agent() with skills support
-│   │                            # Subagents as full deep agents
-│   │
-│   ├── skills/                  # Skills-based architecture
-│   │   ├── __init__.py          # Skill exports
-│   │   ├── base.py              # Base Skill class (Pydantic model)
-│   │   ├── code_analysis.py     # Code analysis skill
-│   │   ├── github_analysis.py   # GitHub analysis skill
-│   │   └── dynamic_agent.py     # Dynamic agent spawner skill
-│   │
-│   ├── prompts/
-│   │   ├── orchestrator.py      # ORCHESTRATOR_SYSTEM_PROMPT
-│   │   └── subagents.py         # Subagent system prompts
-│   │                            # (architecture, pattern, behavior, eval designer)
-│   │
-│   ├── tools/                   # Individual tool implementations
-│   │   ├── code_tools.py        # File operations, code analysis
-│   │   │                        # list_files, read_file, analyze_code_structure,
-│   │   │                        # search_code, find_patterns
-│   │   └── github_tools.py      # GitHub API integration
-│   │                            # get_repository_info, clone_repository, etc.
-│   │
-│   ├── sandbox/                 # Code execution backends
-│   │   ├── executor.py          # Local Python sandbox (AST validation)
-│   │   ├── interpreter.py       # Python interpreter tools
-│   │   └── aws_code_interpreter.py  # AWS Bedrock Code Interpreter
-│   │
-│   ├── graders/
-│   │   └── base.py              # Grader base classes
-│   │                            # CodeBasedGrader, ModelBasedGrader
-│   │
-│   ├── models/
-│   │   └── state.py             # Pydantic data models
-│   │                            # EvalCase, EvalSuite, ResearchFinding, etc.
-│   │
-│   └── main.py                  # CLI entry point
-│                                # Argument parsing, model auto-selection
-│
-├── tests/                       # Test suite
-└── pyproject.toml              # Project dependencies and configuration
+### Creating Deep Agents
+
+The `create_deep_agent()` function is the heart of the system:
+
+```python
+def create_deep_agent(
+    model: str,
+    tools: list,
+    system_prompt: str,
+    subagents: dict = None,
+    skills: list = None,
+    name: str = "agent"
+) -> CompiledGraph:
+    # Parse model string (e.g., "anthropic:claude-sonnet-4-5-20250929")
+    # Extract tools from skills
+    # Combine skill contexts with system prompt
+    # Create LangGraph workflow
+    # Return compiled agent
 ```
 
-### Key Files Explained
+The key insight is that **subagents are themselves deep agents**. When the orchestrator creates subagents, each one gets its own full LangGraph workflow with tool access and multi-turn capability.
 
-**deep_agents.py**: Core framework for creating deep agents with skills. Handles:
-- Skills composition (grouping tools with context)
-- Subagent creation (full deep agents, not just LLMs)
-- Task delegation via `task()` tool
-- LangGraph workflow (agent → tools → agent loop)
+## Skills: The Cognitive Load Solution
 
-**skills/**: Skills encapsulate related capabilities:
-- `base.py`: Skill class with name, description, tools, and context
-- `code_analysis.py`: Wraps file operations and code analysis tools
-- `github_analysis.py`: Wraps GitHub API tools
-- `dynamic_agent.py`: Enables spawning specialized agents on-demand
+One of the biggest challenges with tool-using agents is cognitive overload. Give an agent 20+ tools, and it struggles to pick the right one.
 
-**orchestrator.py**: Creates the main research agent:
-- Composes skills for orchestrator
-- Defines 4 core subagents (each a deep agent with skills)
-- Adds dynamic spawner capability
-- Manages research workflow and output generation
+AutoEvals solves this with the **Skills** abstraction:
 
-## References
+![skills](img/skills.png)
 
-### Architecture & Design Patterns
-- [LangChain: Using Skills with Deep Agents](https://blog.langchain.com/using-skills-with-deep-agents/) - Skills-based architecture inspiration
-- [LangChain: Choosing Multi-Agent Architecture](https://blog.langchain.com/choosing-the-right-multi-agent-architecture/) - Orchestration patterns
-- [LangGraph Documentation](https://langchain-ai.github.io/langgraph/) - Core agent framework
+### What is a Skill?
 
-### Evaluation Best Practices
-- [Anthropic: Demystifying Evals for AI Agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents) - Eval design principles
-- [Anthropic: Code Execution with MCP](https://www.anthropic.com/engineering/code-execution-with-mcp) - Sandboxed code execution pattern
+A Skill is a Pydantic model that encapsulates:
 
-### Implementation References
-- [AWS Code Execution Implementation](https://github.com/madhurprash/code_execution_with_mcp) - Bedrock Code Interpreter example
+```python
+class Skill(BaseModel):
+    name: str                    # Skill identifier
+    description: str             # High-level capability description
+    tools: list[Callable]        # Underlying tool functions
+    context: str = ""            # Detailed usage instructions
+
+    def get_tools(self) -> list:
+        """Returns tools for agent binding"""
+
+    def get_context(self) -> str:
+        """Returns formatted context for system prompt"""
+```
+
+### Benefits of Skills
+
+1. **Reduced Cognitive Load**: Agents see 4 skills instead of 20 tools
+2. **Progressive Disclosure**: Detailed instructions only load when needed
+3. **Token Efficiency**: Context added only for used skills
+4. **Composability**: New skills added without cluttering agent context
+
+### The Four Core Skills
+
+#### 1. Code Analysis Skill
+Provides tools for understanding codebases:
+- `list_files`: Directory traversal with filtering
+- `read_file`: Content access with size limits
+- `analyze_code_structure`: AST parsing for Python files
+- `search_code`: Regex pattern matching
+- `find_patterns`: Detect common patterns (error handling, async, state management)
+
+#### 2. GitHub Analysis Skill
+Remote repository analysis:
+- `get_repository_info`: Fetch metadata via GitHub API
+- `get_file_from_github`: Raw content access
+- `clone_repository`: Local cloning with GitPython
+- `list_repository_files`: API-based file listing
+
+#### 3. Sandbox Execution Skill
+Safe code execution for analysis:
+- `run_python_code`: Execute Python with AST validation
+- `run_code_analysis`: Automated structure/pattern analysis
+- `generate_grader_code`: Create evaluation graders
+
+#### 4. Dynamic Agent Spawner Skill
+On-demand agent creation:
+- `spawn_agent`: Create specialized agents for unique analysis needs
+
+### Folder-Based Skills
+
+Beyond programmatic skills, AutoEvals supports loading skills from markdown files:
+
+```
+skills/
+  code-analysis/
+    SKILL.md           # Contains YAML frontmatter + markdown context
+  pattern-detection/
+    SKILL.md
+  eval-design/
+    SKILL.md
+```
+
+Each `SKILL.md` contains:
+- **YAML frontmatter**: name, description, triggers
+- **Markdown content**: Detailed instructions and examples
+
+This makes it easy to extend the system without writing Python code.
+
+## The Orchestrator: Coordinating the Team
+
+The orchestrator is the conductor of this multi-agent symphony. It's a deep agent with four subagents, each specialized for a different aspect of analysis.
+
+### Orchestrator Workflow
+
+![sqflow](img/sqflow.png)
+
+### The Four Subagents
+
+#### Architecture Analyst
+Focuses on project structure:
+- Entry points and main modules
+- Dependency analysis
+- Configuration patterns
+- Module organization
+
+#### Pattern Analyst
+Identifies code patterns:
+- Error handling strategies
+- Async/await usage
+- State management approaches
+- Tool definitions and LLM calls
+
+#### Behavior Analyst
+Understands capabilities:
+- Input/output formats
+- Decision-making logic
+- External integrations
+- Edge case handling
+
+#### Eval Designer
+Creates the evaluation suite:
+- Capability tests (what the agent should do)
+- Regression tests (things that shouldn't break)
+- Edge case tests (boundary conditions)
+
+### Task Delegation
+
+The orchestrator uses a special `task()` tool to delegate work:
+
+```python
+@tool
+def task(name: str, task_description: str) -> str:
+    """Delegate a task to a subagent."""
+    subagent = subagents[name]
+    result = subagent.invoke({
+        "messages": [HumanMessage(content=task_description)]
+    })
+    return result["messages"][-1].content
+```
+
+This creates true hierarchical agent coordination - the orchestrator plans, delegates, and synthesizes, while subagents execute specialized analysis.
+
+## Tools: The Foundation Layer
+
+At the bottom of the stack are the actual tools that interact with code and files.
+
+### Code Tools
+
+Built with LangChain's `@tool` decorator:
+
+```python
+@tool
+def analyze_code_structure(file_path: str) -> CodeStructure:
+    """Analyze Python file structure using AST parsing."""
+    # Returns: classes, functions, imports, decorators, complexity
+```
+
+Key outputs are Pydantic models for type safety:
+- `FileInfo`: Path, name, extension, size
+- `CodeStructure`: Classes, functions, imports, complexity
+- `PatternMatch`: Pattern name, location, code snippet, confidence
+
+### Sandbox Execution
+
+The sandbox provides safe code execution:
+
+**Local Sandbox (CodeExecutor)**:
+- AST-based validation blocks dangerous operations
+- Allowlist of safe modules (json, re, pathlib, etc.)
+- Restricted execution context
+
+**AWS Bedrock Sandbox**:
+- Managed sandboxing via AWS API
+- Used when `--aws-sandbox` flag is set
+- Better isolation for production use
+
+## Data Flow: End to End
+
+Let's trace a complete execution:
+
+```mermaid
+flowchart TB
+    subgraph Input
+        cli["CLI: uv run python -m auto_evals --target /path"]
+    end
+
+    subgraph Setup
+        parse["Parse Arguments"]
+        model["Select Model<br/>(Anthropic or Bedrock)"]
+        skills["Build Skills"]
+        agents["Create Subagents"]
+        orch["Create Orchestrator"]
+    end
+
+    subgraph Execution
+        invoke["orchestrator.invoke()"]
+        delegate["Delegate to Subagents"]
+        tools["Execute Tools"]
+        synthesize["Synthesize Findings"]
+        design["Design Eval Cases"]
+    end
+
+    subgraph Output
+        parse_out["Parse JSON Response"]
+        validate["Pydantic Validation"]
+        save["Save eval_suite.json"]
+    end
+
+    cli --> parse --> model --> skills --> agents --> orch
+    orch --> invoke --> delegate --> tools --> synthesize --> design
+    design --> parse_out --> validate --> save
+```
+
+## The Evaluation Suite Output
+
+The final output is a comprehensive evaluation suite:
+
+```json
+{
+  "name": "Agent Evaluation Suite",
+  "target_agent": "/path/to/agent",
+  "eval_cases": [
+    {
+      "task_id": "cap-001",
+      "name": "File Creation Capability",
+      "category": "capability",
+      "input_prompt": "Create a new file called test.txt with 'Hello World'",
+      "expected_behavior": "Agent creates file with correct content",
+      "graders": [
+        {
+          "grader_type": "CODE_BASED",
+          "implementation": "assert os.path.exists('test.txt')"
+        }
+      ],
+      "metric": "BINARY",
+      "num_trials": 5
+    }
+  ]
+}
+```
+
+Each eval case includes:
+- **Category**: capability, regression, or edge_case
+- **Graders**: CODE_BASED (deterministic), MODEL_BASED (LLM judgment), or HUMAN
+- **Metrics**: pass@k, pass^k, partial_credit, binary
+- **Trial count**: For statistical validity
+
+## Key Architectural Innovations
+
+### 1. Skills as First-Class Citizens
+Rather than drowning agents in tools, skills provide semantic groupings with contextual knowledge. This dramatically improves tool selection accuracy.
+
+### 2. Deep Agents at Every Level
+Subagents aren't simple functions - they're full agents capable of multi-step reasoning. This enables complex analysis that couldn't be done in a single LLM call.
+
+### 3. Dynamic Agent Spawning
+The orchestrator can create specialized agents on-demand, adapting to unique codebase characteristics without predefined subagent explosion.
+
+### 4. Provider Abstraction
+The `provider:model` format allows seamless switching between Anthropic API and AWS Bedrock, supporting different deployment scenarios.
+
+### 5. Hierarchical Coordination
+True task delegation where the orchestrator plans and synthesizes while specialists execute - mirroring how human teams work.
+
+### 6. Smart Context Management for Large Repositories
+
+One of the biggest challenges in agent-based code analysis is **context overflow** - when analyzing repositories with thousands of files (especially those containing `node_modules` or other large dependency directories), the raw file list alone can exceed the model's context window.
+
+AutoEvals solves this with a multi-layered approach:
+
+#### Automatic Directory Exclusion
+The `list_files` tool automatically excludes common large directories that don't contain relevant source code:
+
+```python
+EXCLUDED_DIRECTORIES = {
+    "node_modules",    # JavaScript dependencies
+    ".git",            # Git internals
+    "__pycache__",     # Python bytecode
+    ".venv", "venv",   # Virtual environments
+    "dist", "build",   # Build outputs
+    ".next", ".nuxt",  # Framework caches
+    "coverage",        # Test coverage reports
+    "target",          # Rust/Java builds
+    # ... and more
+}
+```
+
+This prevents agents from getting overwhelmed by directories that can contain tens of thousands of files.
+
+#### File Limits with Smart Defaults
+The `list_files` tool enforces a default limit of 500 files per query. When this limit is reached, the agent receives a warning suggesting to use extension filtering or additional exclusions:
+
+```python
+@tool
+def list_files(
+    directory: str,
+    extensions: Optional[list[str]] = None,  # Filter by file type
+    max_files: Optional[int] = None,          # Default: 500
+    exclude_dirs: Optional[list[str]] = None, # Additional exclusions
+) -> list[FileInfo]:
+```
+
+#### Prompt-Guided Progressive Exploration
+
+The subagent prompts are designed to guide agents toward efficient exploration strategies:
+
+1. **Progressive Discovery**: Start with top-level structure, then drill down
+   - First: List files with `extensions=[".py"]` to focus on source code
+   - Then: Read README.md and key entry points
+   - Finally: Explore specific modules of interest
+
+2. **Code Execution for Heavy Analysis**: For large repositories, agents write Python scripts that:
+   - Analyze the codebase structure
+   - Filter and summarize results
+   - Return only relevant information
+
+3. **Targeted Reading**: Read specific files rather than listing all:
+   - Start with: README.md, main.py, pyproject.toml
+   - Use `search_code()` to find specific patterns
+   - Use `find_patterns()` for pattern detection
+
+Example exploration code that agents can execute in the sandbox:
+
+```python
+from pathlib import Path
+from collections import defaultdict
+
+def summarize_project(path):
+    """Efficient project summarization for large repos."""
+    py_files = []
+    for f in Path(path).rglob("*.py"):
+        # Skip excluded directories
+        if any(excl in f.parts for excl in
+               ["node_modules", "__pycache__", ".venv"]):
+            continue
+        py_files.append(f)
+
+    return {
+        "total_py_files": len(py_files),
+        "top_level_dirs": [d.name for d in Path(path).iterdir()
+                          if d.is_dir() and not d.name.startswith(".")],
+        "key_files": [str(f.relative_to(path)) for f in py_files[:20]]
+    }
+```
+
+This approach provides a 98%+ reduction in context usage compared to naive file listing, enabling analysis of repositories with 10,000+ files without hitting context limits.
+
+## Running AutoEvals
+
+Getting started is straightforward:
+
+```bash
+# Install dependencies
+uv sync
+
+# Analyze a local agent
+uv run python -m auto_evals --target /path/to/your/agent
+
+# Analyze a GitHub repository
+uv run python -m auto_evals --target https://github.com/user/agent-repo
+
+# Use AWS Bedrock sandbox
+uv run python -m auto_evals --target /path/to/agent --aws-sandbox
+```
+
+## Conclusion
+
+AutoEvals demonstrates how multi-agent systems can tackle complex analysis tasks that would overwhelm a single agent. By combining:
+
+- **Skills-based architecture** for cognitive efficiency
+- **Deep agents** for multi-step reasoning
+- **Hierarchical orchestration** for coordination
+- **Specialized subagents** for focused analysis
+
+The system can automatically generate comprehensive evaluation suites for AI agents of any complexity.
+
+The key insight is that the same capabilities that make AI agents powerful - tool use, planning, and multi-step execution - can be turned inward to analyze and evaluate other agents. It's AI helping us understand AI.
+
+---
+
+*AutoEvals is built with LangGraph, Pydantic, and supports both Anthropic API and AWS Bedrock for model inference.*

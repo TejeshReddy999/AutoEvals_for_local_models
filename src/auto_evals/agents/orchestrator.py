@@ -15,10 +15,11 @@ from typing import (
 from auto_evals.deep_agents import create_deep_agent
 from auto_evals.skills import (
     CodeAnalysisSkill,
-    GitHubAnalysisSkill,
     DynamicAgentSpawnerSkill,
+    GitHubAnalysisSkill,
+    Skill,
+    load_skills_from_directory,
 )
-from auto_evals.skills.base import Skill
 
 from auto_evals.models.state import (
     EvalCase,
@@ -69,21 +70,54 @@ DEFAULT_BEDROCK_MODEL: str = "bedrock:us.anthropic.claude-sonnet-4-5-20250929-v1
 
 def _get_common_skills(
     use_aws_sandbox: bool = False,
-    model: Optional[str] = None,
+    use_folder_skills: bool = True,
 ) -> list[Skill]:
     """Get common skills available to all agents.
 
     Args:
         use_aws_sandbox: If True, include AWS Bedrock Code Interpreter skills
-        model: Model string for dynamic agent spawning
+        use_folder_skills: If True, load skills from SKILL.md folders
 
     Returns:
         List of Skill objects
     """
-    skills = [
-        CodeAnalysisSkill(),
-        GitHubAnalysisSkill(),
+    skills: list[Skill] = []
+
+    # Define tool mappings for folder-based skills
+    code_tools = [
+        list_files,
+        read_file,
+        analyze_code_structure,
+        search_code,
+        find_patterns,
     ]
+
+    github_tools = [
+        clone_repository,
+        get_file_from_github,
+        get_repository_info,
+        list_repository_files,
+    ]
+
+    # Load folder-based skills if enabled
+    if use_folder_skills:
+        # Combine code and github tools for comprehensive analysis
+        all_analysis_tools = code_tools + github_tools
+
+        tool_mapping = {
+            "code-analysis": all_analysis_tools,
+            "pattern-detection": code_tools,
+            "eval-design": [],  # No specific tools, uses context only
+            "grader-creation": [],  # No specific tools, uses context only
+        }
+
+        folder_skills = load_skills_from_directory(tool_mapping=tool_mapping)
+        skills.extend(folder_skills)
+        logger.info(f"Loaded {len(folder_skills)} folder-based skills")
+
+    # Add programmatic skills (these have hardcoded tools)
+    skills.append(CodeAnalysisSkill())
+    skills.append(GitHubAnalysisSkill())
 
     # Add sandbox skill
     if use_aws_sandbox:
@@ -117,20 +151,19 @@ Use this to run analysis scripts, process data, or test code snippets.
 
 def _create_subagent_configs(
     use_aws_sandbox: bool = False,
-    model: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     """Create subagent configuration dictionaries.
 
     Each subagent is a full deep agent with skills instead of raw tools.
+    Subagents inherit the model from the parent agent.
 
     Args:
         use_aws_sandbox: If True, use AWS Bedrock Code Interpreter
-        model: Model string for the subagents
 
     Returns:
         List of subagent config dicts for create_deep_agent
     """
-    common_skills = _get_common_skills(use_aws_sandbox=use_aws_sandbox, model=model)
+    common_skills = _get_common_skills(use_aws_sandbox=use_aws_sandbox)
 
     architecture_analyst = {
         "name": "architecture-analyst",
@@ -205,7 +238,7 @@ def create_eval_research_agent(
         logger.info(f"Auto-selected model: {model} (aws_sandbox={use_aws_sandbox})")
 
     # Get common skills for orchestrator
-    orchestrator_skills = _get_common_skills(use_aws_sandbox=use_aws_sandbox, model=model)
+    orchestrator_skills = _get_common_skills(use_aws_sandbox=use_aws_sandbox)
 
     # Add dynamic agent spawner skill to orchestrator
     dynamic_spawner_skill = DynamicAgentSpawnerSkill(
@@ -215,7 +248,7 @@ def create_eval_research_agent(
     orchestrator_skills.append(dynamic_spawner_skill)
 
     # Create subagent configs
-    subagents = _create_subagent_configs(use_aws_sandbox=use_aws_sandbox, model=model)
+    subagents = _create_subagent_configs(use_aws_sandbox=use_aws_sandbox)
 
     agent = create_deep_agent(
         model=model,
