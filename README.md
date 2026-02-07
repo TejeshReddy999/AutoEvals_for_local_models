@@ -4,6 +4,8 @@ As AI agents become more sophisticated, evaluating their capabilities becomes in
 
 In this post, we'll dive deep into how AutoEvals works, exploring its innovative skills-based architecture, deep agents framework, and the orchestration system that brings everything together.
 
+![website](img/website.png)
+
 ## The Problem: Evaluating AI Agents at Scale
 
 Traditional software testing approaches fall short when applied to AI agents. Agents exhibit emergent behaviors, make multi-step decisions, and interact with external tools in ways that are difficult to predict. Manual evaluation is time-consuming and doesn't scale.
